@@ -16,6 +16,7 @@ import { useRequisitionsByRequester } from "@/features/prms/hooks/use-requisitio
 import { useRFQs } from "@/features/prms/hooks/use-rfq";
 import { prStatusLabel, prStatusBadge } from "@/lib/prms-api";
 import { formatCurrency } from "@/lib/utils";
+import { ProcurementTrendChart } from "@/features/prms/components/dashboard/procurement-trend-chart";
 
 function KpiCard({
   href, icon: Icon, iconBg, value, label,
@@ -30,16 +31,15 @@ function KpiCard({
     <Link href={href}>
       <Card className="cursor-pointer border border-gray-200 bg-white hover:shadow-md transition-shadow">
         <CardContent className="p-4">
-          <div className="flex items-start justify-between">
+          <div className="flex items-center justify-between">
             <div className="flex-1 min-w-0">
-              <p className="text-xs text-gray-500 mb-0.5">{label}</p>
+              <p className="text-xs text-gray-500 mb-1">{label}</p>
               <p className="text-2xl font-bold text-gray-900">{value}</p>
             </div>
-            <div className={`flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-xl ${iconBg}`}>
+            <div className={`flex h-11 w-11 flex-shrink-0 items-center justify-center rounded-xl ${iconBg} shadow-sm`}>
               <Icon className="h-5 w-5 text-white" />
             </div>
           </div>
-          <div className={`mt-3 h-0.5 w-full rounded-full ${iconBg}`} />
         </CardContent>
       </Card>
     </Link>
@@ -114,6 +114,9 @@ function ProcurementAdminDashboard() {
           </div>
         </CardContent>
       </Card>
+
+      {/* Real-data procurement trend chart — fetches from GET /api/v1/dashboard/trends */}
+      <ProcurementTrendChart months={6} />
     </div>
   );
 }
@@ -188,7 +191,9 @@ function RequesterDashboard() {
 }
 
 function SupplierDashboard() {
-  const { data: rfqs, isLoading } = useRFQs();
+  const { data: rfqs, isLoading: rfqsLoading } = useRFQs();
+  const { data: stats, isLoading: statsLoading } = useDashboardStats();
+  const isLoading = rfqsLoading || statsLoading;
   const openRfqs = rfqs?.filter((r) => r.active) ?? [];
 
   return (
@@ -202,11 +207,11 @@ function SupplierDashboard() {
         <KpiCard href="/prms/rfq" icon={FileSearch} iconBg="bg-purple-600"
           value={isLoading ? "…" : openRfqs.length} label="Available RFQs" />
         <KpiCard href="/prms/purchase-orders" icon={ShoppingCart} iconBg="bg-teal-500"
-          value="—" label="Active POs" />
-        <KpiCard href="/prms/contracts" icon={FileCheck} iconBg="bg-green-500"
-          value="—" label="Active Contracts" />
+          value={isLoading ? "…" : stats?.totalPurchaseOrders ?? 0} label="Purchase Orders" />
         <KpiCard href="/prms/invoices" icon={Receipt} iconBg="bg-rose-500"
-          value="—" label="Pending Invoices" />
+          value={isLoading ? "…" : stats?.pendingInvoices ?? 0} label="Pending Invoices" />
+        <KpiCard href="/prms/quotations" icon={Quote} iconBg="bg-green-600"
+          value={isLoading ? "…" : 0} label="Active Quotations" />
       </div>
 
       {!isLoading && openRfqs.length > 0 && (

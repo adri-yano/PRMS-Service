@@ -123,6 +123,7 @@ export interface QuotationResponse {
 
 export interface DashboardStatsResponse {
   totalRequisitions: number;
+  openPurchaseRequests: number;
   pendingApprovals: number;
   activeVendors: number;
   openRfqs: number;
@@ -131,6 +132,20 @@ export interface DashboardStatsResponse {
   pendingInvoices: number;
   totalPurchaseOrderValue: number;
   pendingInvoiceValue: number;
+}
+
+/** A single data point from the procurement trends endpoint. */
+export interface ProcurementTrendPoint {
+  /** ISO year-month, e.g. "2026-01" */
+  period: string;
+  /** Actual requisition count from PostgreSQL */
+  count: number;
+}
+
+/** Response from GET /api/v1/dashboard/trends */
+export interface ProcurementTrendsResponse {
+  data: ProcurementTrendPoint[];
+  months: number;
 }
 
 export interface VendorCreateRequest {
@@ -301,6 +316,14 @@ export const quotationApi = {
 export const dashboardApi = {
   getStats: (): Promise<DashboardStatsResponse> =>
     apiClient.get<DashboardStatsResponse>('/dashboard/stats').then((r) => r.data),
+
+  /**
+   * Fetches real monthly procurement trend data from PostgreSQL.
+   * Returns the last `months` months of purchase-requisition counts.
+   * Months with no records are included as explicit zero-count points.
+   */
+  getTrends: (months = 6): Promise<ProcurementTrendsResponse> =>
+    apiClient.get<ProcurementTrendsResponse>('/dashboard/trends', { months }).then((r) => r.data),
 };
 
 export function prStatusLabel(status: BackendPRStatus): string {
@@ -340,14 +363,26 @@ export function poStatusBadge(status: BackendPOStatus): string {
 export { handleApiError, isApiError };
 export type { ApiError };
 
-export interface EmployeeResponse {
-  employeeId: string;
+// ─── HRMS integration types ────────────────────────────────────────────────
+
+export interface HrmsEmployeeResponse {
+  id: number;
+  employeeCode: string;
   firstName: string;
   lastName: string;
   email: string;
-  departmentCode: string;
-  jobTitle: string;
-  active: boolean;
+  phoneNumber: string | null;
+  departmentId: number | null;
+  department: string | null;
+  status: string;
+}
+
+export interface HrmsDepartmentResponse {
+  id: number;
+  name: string;
+  managerId: number | null;
+  managerName: string | null;
+  description: string | null;
 }
 
 export interface InventoryCheckResponse {
@@ -359,16 +394,38 @@ export interface InventoryCheckResponse {
   reason: string | null;
 }
 
+// Keep the old alias so existing code that imports EmployeeResponse still works
+export type EmployeeResponse = HrmsEmployeeResponse;
+
 export const integrationApi = {
-  getEmployee: (employeeId: string): Promise<EmployeeResponse | null> =>
-    apiClient.get<EmployeeResponse>(`/integration/hrm/employees/${employeeId}`)
+  /** Fetch a single HRMS employee by numeric id. Returns null on error. */
+  getEmployee: (employeeId: string | number): Promise<HrmsEmployeeResponse | null> =>
+    apiClient.get<HrmsEmployeeResponse>(`/integration/hrm/employees/${employeeId}`)
       .then((r) => r.data)
       .catch(() => null),
 
-  validateEmployee: (employeeId: string): Promise<{ employeeId: string; valid: boolean }> =>
+  /** List all HRMS employees. Returns [] when HRMS is unreachable. */
+  listEmployees: (): Promise<HrmsEmployeeResponse[]> =>
+    apiClient.get<HrmsEmployeeResponse[]>('/integration/hrm/employees')
+      .then((r) => r.data ?? [])
+      .catch(() => []),
+
+  validateEmployee: (employeeId: string | number): Promise<{ employeeId: string; valid: boolean }> =>
     apiClient.get<{ employeeId: string; valid: boolean }>(
       `/integration/hrm/employees/${employeeId}/validate`
     ).then((r) => r.data),
+
+  /** List all HRMS departments. Returns [] when HRMS is unreachable. */
+  listDepartments: (): Promise<HrmsDepartmentResponse[]> =>
+    apiClient.get<HrmsDepartmentResponse[]>('/integration/hrm/departments')
+      .then((r) => r.data ?? [])
+      .catch(() => []),
+
+  /** Fetch a single HRMS department by id. Returns null on error. */
+  getDepartment: (departmentId: string | number): Promise<HrmsDepartmentResponse | null> =>
+    apiClient.get<HrmsDepartmentResponse>(`/integration/hrm/departments/${departmentId}`)
+      .then((r) => r.data)
+      .catch(() => null),
 
   checkInventory: (itemCode: string, quantity?: number): Promise<InventoryCheckResponse> =>
     apiClient.get<InventoryCheckResponse>('/integration/mms/inventory/check', {

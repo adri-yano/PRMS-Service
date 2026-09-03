@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { useDashboardStats } from "@/features/prms/hooks/use-dashboard";
 import {
   Home,
   Users,
@@ -74,6 +75,26 @@ function getNavItemsForRole(role: PRMSRole | null): NavItem[] {
   if (!role) return [];
   const allowed = ROLE_NAV_HREFS[role] ?? [];
   return ALL_NAV_ITEMS.filter((item) => allowed.includes(item.href));
+}
+
+// ─── Pending approvals badge (real data) ─────────────────────────────────────
+
+function PendingApprovalsBadge() {
+  const { data: stats } = useDashboardStats();
+  const count = stats?.pendingApprovals ?? 0;
+  if (count === 0) return null;
+  return (
+    <div
+      className="mx-3 mb-3 flex items-center gap-3 rounded-xl px-3 py-2.5"
+      style={{ background: "rgba(193,18,31,0.18)", border: "1px solid rgba(193,18,31,0.35)" }}
+    >
+      <Bell size={16} className="flex-shrink-0 text-[#c1121f]" />
+      <div className="min-w-0">
+        <p className="text-xs font-semibold text-white">{count} Pending Approval{count !== 1 ? "s" : ""}</p>
+        <p className="text-[11px] text-white/50">Action required</p>
+      </div>
+    </div>
+  );
 }
 
 // ─── Sidebar ──────────────────────────────────────────────────────────────────
@@ -215,19 +236,8 @@ export function PRMSSidebar() {
           )}
         </nav>
 
-        {/* ── Pending approvals badge (like screenshot) ── */}
-        {role === ROLES.PROCUREMENT_ADMIN && (
-          <div
-            className="mx-3 mb-3 flex items-center gap-3 rounded-xl px-3 py-2.5"
-            style={{ background: "rgba(193,18,31,0.18)", border: "1px solid rgba(193,18,31,0.35)" }}
-          >
-            <Bell size={16} className="flex-shrink-0 text-[#c1121f]" />
-            <div className="min-w-0">
-              <p className="text-xs font-semibold text-white">5 Pending Approvals</p>
-              <p className="text-[11px] text-white/50">Action required</p>
-            </div>
-          </div>
-        )}
+        {/* ── Pending approvals badge — real count from backend ── */}
+        {role === ROLES.PROCUREMENT_ADMIN && <PendingApprovalsBadge />}
 
         {/* ── User footer ── */}
         <div className="border-t border-white/10 px-3 py-3">

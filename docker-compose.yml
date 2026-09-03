@@ -114,7 +114,13 @@ services:
       RABBITMQ_PORT: 5672
       RABBITMQ_USERNAME: guest
       RABBITMQ_PASSWORD: guest
+      # Docker-internal URL — used to build JWK-set URI for JWKS fetching
       JWT_ISSUER_URI: http://keycloak:8080/realms/prms
+      # Explicit JWK-set URI via Docker network
+      JWK_SET_URI: http://keycloak:8080/realms/prms/protocol/openid-connect/certs
+      # Browser-accessible URL — used to validate 'iss' claim in tokens
+      KEYCLOAK_PUBLIC_URL: http://localhost:8180
+      KEYCLOAK_REALM: prms
       CORS_ALLOWED_ORIGINS: http://localhost:3000
 
 volumes:

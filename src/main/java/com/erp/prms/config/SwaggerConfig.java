@@ -24,7 +24,7 @@ public class SwaggerConfig {
     @Bean
     @Primary
     OpenAPI prmsOpenApi() {
-        String tokenUrl = issuerUri + "/protocol/openid-connect/token";
+        String tokenUrl = "http://localhost:8180/realms/prms/protocol/openid-connect/token";
 
         OAuthFlow passwordFlow = new OAuthFlow()
                 .tokenUrl(tokenUrl)

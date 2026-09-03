@@ -9,8 +9,11 @@ import { NotificationPanel } from "@/features/prms/components/notifications/noti
 import { useAuth } from "@/features/auth/contexts/auth-context";
 import { ROLES } from "@/features/auth/types/roles";
 import { usePathname, useRouter } from "next/navigation";
+import { useDashboardStats } from "@/features/prms/hooks/use-dashboard";
+import { API_CONFIG } from "@/lib/api";
 
-// Build a human-readable breadcrumb from the current path
+// ─── Breadcrumb ───────────────────────────────────────────────────────────────
+
 function useBreadcrumb() {
   const pathname = usePathname();
   const segments = pathname
@@ -26,6 +29,43 @@ function useBreadcrumb() {
     : "Dashboard";
 
   return { top: "Procurement & Resource Management", sub: label };
+}
+
+// ─── Backend reachability check ───────────────────────────────────────────────
+
+/**
+ * Polls the Spring Boot actuator health endpoint once on mount and then
+ * every 60 s.  Uses the same base URL as the rest of the API client but
+ * replaces "/api/v1" with "/actuator/health".
+ *
+ * Returns true  → backend is reachable and healthy
+ * Returns false → backend is unreachable or returned an error
+ */
+function useBackendHealth() {
+  const [online, setOnline] = useState<boolean | null>(null); // null = checking
+
+  useEffect(() => {
+    const healthUrl = API_CONFIG.baseUrl.replace(/\/api\/v1\/?$/, "") + "/actuator/health";
+
+    async function check() {
+      try {
+        const res = await fetch(healthUrl, {
+          method: "GET",
+          signal: AbortSignal.timeout(5000),
+          // No auth header required — Spring Security has permitAll for /actuator/health
+        });
+        setOnline(res.ok);
+      } catch {
+        setOnline(false);
+      }
+    }
+
+    check();
+    const interval = setInterval(check, 60_000);
+    return () => clearInterval(interval);
+  }, []);
+
+  return online;
 }
 
 // ─── Help panel ───────────────────────────────────────────────────────────────
@@ -62,13 +102,11 @@ function HelpPanel() {
 
       {open && (
         <div className="absolute right-0 top-11 z-50 w-72 rounded-2xl border border-gray-200 bg-white shadow-2xl">
-          {/* header */}
           <div className="flex items-center justify-between border-b border-gray-100 px-4 py-3">
             <span className="text-sm font-bold text-gray-900">Help &amp; Support</span>
             <button onClick={() => setOpen(false)} className="rounded p-0.5 text-gray-400 hover:text-gray-700"><X size={14} /></button>
           </div>
 
-          {/* items */}
           <div className="p-2">
             {items.map(({ icon: Icon, label, sub, action }) => (
               <button
@@ -87,7 +125,6 @@ function HelpPanel() {
             ))}
           </div>
 
-          {/* footer */}
           <div className="border-t border-gray-100 px-4 py-2.5 text-center">
             <p className="text-xs text-gray-400">PRMS v1.0 · INSA ERP System</p>
           </div>
@@ -97,9 +134,144 @@ function HelpPanel() {
   );
 }
 
+// ─── Stat chip ────────────────────────────────────────────────────────────────
+
+function StatChip({
+  dot,
+  label,
+  value,
+  valueClass = "text-gray-800 font-semibold",
+  loading = false,
+}: {
+  dot?: string;
+  label: string;
+  value?: string | number;
+  valueClass?: string;
+  loading?: boolean;
+}) {
+  return (
+    <div className="flex flex-shrink-0 items-center gap-1.5">
+      {dot && <span className={`h-2 w-2 rounded-full ${dot}`} />}
+      <span className="text-xs text-gray-400">{label}</span>
+      {loading ? (
+        <span className="text-xs text-gray-400">…</span>
+      ) : (
+        value !== undefined && (
+          <span className={`text-xs ${valueClass}`}>{value}</span>
+        )
+      )}
+    </div>
+  );
+}
+
+// ─── Stats strip per role ─────────────────────────────────────────────────────
+
+function AdminStatsStrip() {
+  const { data: stats, isLoading } = useDashboardStats();
+  const backendOnline = useBackendHealth();
+
+  // Determine the system status dot colour
+  const statusDot =
+    backendOnline === null
+      ? "bg-gray-400"          // still checking
+      : backendOnline
+      ? "bg-green-500"         // online
+      : "bg-red-500";          // offline
+
+  const statusLabel =
+    backendOnline === null
+      ? "System: Checking…"
+      : backendOnline
+      ? "System: Online"
+      : "System: Offline";
+
+  return (
+    <div className="flex items-center gap-6 overflow-x-auto border-t border-gray-100 px-6 py-1.5 no-scrollbar">
+      <StatChip dot={statusDot} label={statusLabel} />
+      <StatChip
+        label="Open PRs:"
+        value={stats?.openPurchaseRequests}
+        loading={isLoading}
+      />
+      <StatChip
+        label="Pending Approvals:"
+        value={stats?.pendingApprovals}
+        valueClass="text-amber-600 font-semibold"
+        loading={isLoading}
+      />
+      <StatChip
+        label="Active Suppliers:"
+        value={stats?.activeVendors}
+        loading={isLoading}
+      />
+      <StatChip
+        label="Unpaid Invoices:"
+        value={stats?.pendingInvoices}
+        valueClass="text-red-600 font-semibold"
+        loading={isLoading}
+      />
+    </div>
+  );
+}
+
+function RequesterStatsStrip() {
+  const { data: stats, isLoading } = useDashboardStats();
+  const backendOnline = useBackendHealth();
+
+  const statusDot =
+    backendOnline === null ? "bg-gray-400" : backendOnline ? "bg-green-500" : "bg-red-500";
+  const statusLabel =
+    backendOnline === null ? "System: Checking…" : backendOnline ? "System: Online" : "System: Offline";
+
+  return (
+    <div className="flex items-center gap-6 overflow-x-auto border-t border-gray-100 px-6 py-1.5 no-scrollbar">
+      <StatChip dot={statusDot} label={statusLabel} />
+      <StatChip
+        label="My Open PRs:"
+        value={stats?.openPurchaseRequests}
+        loading={isLoading}
+      />
+      <StatChip
+        label="Pending:"
+        value={stats?.pendingApprovals}
+        valueClass="text-amber-600 font-semibold"
+        loading={isLoading}
+      />
+    </div>
+  );
+}
+
+function SupplierStatsStrip() {
+  const { data: stats, isLoading } = useDashboardStats();
+  const backendOnline = useBackendHealth();
+
+  const statusDot =
+    backendOnline === null ? "bg-gray-400" : backendOnline ? "bg-green-500" : "bg-red-500";
+  const statusLabel =
+    backendOnline === null ? "System: Checking…" : backendOnline ? "System: Online" : "System: Offline";
+
+  return (
+    <div className="flex items-center gap-6 overflow-x-auto border-t border-gray-100 px-6 py-1.5 no-scrollbar">
+      <StatChip dot={statusDot} label={statusLabel} />
+      <StatChip
+        label="Available RFQs:"
+        value={stats?.openRfqs}
+        loading={isLoading}
+      />
+      <StatChip
+        label="Active POs:"
+        value={stats?.totalPurchaseOrders}
+        loading={isLoading}
+      />
+    </div>
+  );
+}
+
+// ─── Main header ──────────────────────────────────────────────────────────────
+
 export function PRMSHeader() {
   const { role } = useAuth();
-  const { top, sub } = useBreadcrumb();
+  const { top } = useBreadcrumb();
 
   const showSearch =
     role === ROLES.PROCUREMENT_ADMIN || role === ROLES.SUPPLIER;
@@ -137,7 +309,6 @@ export function PRMSHeader() {
           )}
 
           <NotificationPanel />
-
           <HelpPanel />
 
           <div className="ml-1 border-l border-gray-200 pl-3">
@@ -146,52 +317,10 @@ export function PRMSHeader() {
         </div>
       </div>
 
-      {/* Role-aware quick-stats strip */}
-      {role === ROLES.PROCUREMENT_ADMIN && (
-        <div className="flex items-center gap-6 overflow-x-auto border-t border-gray-100 px-6 py-1.5 no-scrollbar">
-          <StatChip dot="bg-green-500" label="System: Online" />
-          <StatChip label="Open PRs:" value="12" />
-          <StatChip label="Pending Approvals:" value="5" valueClass="text-amber-600 font-semibold" />
-          <StatChip label="Active Suppliers:" value="42" />
-          <StatChip label="Unpaid Invoices:" value="8" valueClass="text-red-600 font-semibold" />
-        </div>
-      )}
-
-      {role === ROLES.REQUESTER && (
-        <div className="flex items-center gap-6 overflow-x-auto border-t border-gray-100 px-6 py-1.5 no-scrollbar">
-          <StatChip dot="bg-green-500" label="System: Online" />
-          <StatChip label="My Open PRs:" value="3" />
-          <StatChip label="Pending:" value="1" valueClass="text-amber-600 font-semibold" />
-        </div>
-      )}
-
-      {role === ROLES.SUPPLIER && (
-        <div className="flex items-center gap-6 overflow-x-auto border-t border-gray-100 px-6 py-1.5 no-scrollbar">
-          <StatChip dot="bg-green-500" label="System: Online" />
-          <StatChip label="Available RFQs:" value="4" />
-          <StatChip label="Active POs:" value="2" />
-        </div>
-      )}
+      {/* Role-aware stats strip — all values come from real backend data */}
+      {role === ROLES.PROCUREMENT_ADMIN && <AdminStatsStrip />}
+      {role === ROLES.REQUESTER         && <RequesterStatsStrip />}
+      {role === ROLES.SUPPLIER          && <SupplierStatsStrip />}
     </header>
-  );
-}
-
-function StatChip({
-  dot,
-  label,
-  value,
-  valueClass = "text-gray-800 font-semibold",
-}: {
-  dot?: string;
-  label: string;
-  value?: string;
-  valueClass?: string;
-}) {
-  return (
-    <div className="flex flex-shrink-0 items-center gap-1.5">
-      {dot && <span className={`h-2 w-2 rounded-full ${dot}`} />}
-      <span className="text-xs text-gray-400">{label}</span>
-      {value && <span className={`text-xs ${valueClass}`}>{value}</span>}
-    </div>
   );
 }

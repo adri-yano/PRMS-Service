@@ -9,7 +9,11 @@ spring:
     oauth2:
       resourceserver:
         jwt:
+          # Used ONLY to derive the JWK-set URI for key fetching inside Docker.
+          # Claim-level issuer validation is handled explicitly in SecurityConfig
+          # using KEYCLOAK_PUBLIC_URL so tokens issued to the browser are accepted.
           issuer-uri: ${JWT_ISSUER_URI:http://localhost:8180/realms/prms}
+          jwk-set-uri: ${JWK_SET_URI:}
 
   jpa:
     hibernate:
@@ -68,3 +72,15 @@ logging:
   level:
     com.erp.prms.client: DEBUG
     com.erp.prms.service.integration: INFO
+
+# Keycloak public URL (browser-accessible).
+# Used by SecurityConfig to validate the 'iss' claim in JWTs issued to the browser.
+# The JWK-set is fetched from the Docker-internal URL (JWT_ISSUER_URI/keycloak:8080).
+keycloak:
+  public-url: ${KEYCLOAK_PUBLIC_URL:http://localhost:8180}
+  realm: ${KEYCLOAK_REALM:prms}
+
+# Dashboard trends: how many months of history to return
+dashboard:
+  trends:
+    months: ${DASHBOARD_TRENDS_MONTHS:6}
